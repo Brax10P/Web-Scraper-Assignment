@@ -1,0 +1,111 @@
+#!/usr/bin/env python3 
+# PA7 Python Web Scraper
+# Braxton Prendergast
+# Setup:
+#   python3 -m venv .venv
+#   source .venv/bin/activate
+#   pip install -r requirements.txt
+#   chmod +x stock
+#
+# Usage:
+#   ./stock gspc
+#   ./stock gspc dji vix
+
+import requests
+from bs4 import BeautifulSoup
+import os
+from pathlib import Path
+import sys
+from datetime import datetime
+
+#three empty lists to store the data from the website
+stockSymbols=[]
+stockNames=[]
+stockPrice=[]
+
+#time stamp for new files
+timeStamp = datetime.now().strftime("%Y-%m-%d_%H:%M:%S")
+
+# if no directory named .finance exists, create it
+currentDir=Path.cwd()
+if not os.path.isdir(str(currentDir)+"/.finance"):
+    os.mkdir(str(currentDir)+"/.finance")
+    
+#Beautiful Soup Parser
+URL = "https://finance.yahoo.com/markets/world-indices/"
+headers = {'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/51.0.2704.103 Safari/537.36', 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'}
+page = requests.get(URL, headers=headers)
+soup = BeautifulSoup(page.content, "html.parser")
+
+#Stock symbols
+symbolResults=soup.find_all("span", class_="symbol")
+for symbol in symbolResults:
+    stockSymbols.append(symbol.text.strip())   
+#Stock Names
+nameResults=soup.find_all("div", class_="companyName")
+for names in nameResults:
+    stockNames.append(names.text.strip())
+    
+#Stock Price
+priceResults = soup.find_all("td", attrs={"data-testid-cell": "full_day_price"})
+for price in priceResults:
+    priceTotal = price.find("span", attrs={"data-testid": "change"})
+    stockPrice.append(priceTotal.text)
+
+
+#go through the command line args, ignoring "./stock", and make it upper
+stockArgs=sys.argv[1:]
+for i in range(len(stockArgs)):
+    stockArgs[i] = stockArgs[i].upper()
+
+#for each command line arg    
+for symbol in stockArgs:
+    #adds "^" to the stock symbol from user arg
+    searchSymbol = "^"+symbol
+    #if stock is not in the list, tell user and on to next one
+    if searchSymbol not in stockSymbols:
+        print("Symbol not found: ", symbol)
+        continue
+    #save the index of the stock symbol to use to get name and price from the other two lists
+    index = stockSymbols.index(searchSymbol)
+    #grab the stock name from the name list
+    stockName=stockNames[index]
+    #get the price from price list, remove commas for the float number
+    newPrice=float(stockPrice[index].replace(",",""))
+    #print the stock name and the current price
+    print(stockName)
+    print(f"Current price is ${newPrice:,.2f}")
+    #looks for the file in .finance directory
+    for file in os.listdir(str(currentDir)+"/.finance"):
+        #if the file exists
+        if file.startswith(symbol+"_"):
+            #store the file path and open it for reading
+            filePath = str(currentDir)+"/.finance/"+file
+            oldFile=open(filePath,"r")
+            #store the price from the old check and print it
+            oldPrice=float(oldFile.read().strip())
+            oldFile.close()
+            print(f"The old price was ${oldPrice:,.2f}")
+            #split the file at each "_" to separate and print when last checked
+            fileParts=file.split("_")
+            oldDate=fileParts[1]
+            oldTime=fileParts[2]
+            #calculate the difference and show the user
+            difference = newPrice - oldPrice
+            if difference > 0:
+                print(f"Price increased by ${difference:,.2f} since you last checked on", oldDate, oldTime)
+            elif difference < 0:
+                print(f"Price decreased by ${difference:,.2f} since you last checked on", oldDate, oldTime)
+            else:
+                print("Price has not changed since you last checked on", oldDate, oldTime)
+            #remove old file
+            os.remove(filePath)
+    #create a new file name with the symbol and the timestamp        
+    newFileName = symbol + "_" + timeStamp
+    #make a new file path to put into the finance directory
+    newFilePath=str(currentDir)+"/.finance/"+newFileName
+    #open the new file, write the price, and close it
+    newFile=open(newFilePath, "w")
+    newFile.write(str(newPrice))
+    newFile.close()
+    
